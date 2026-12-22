@@ -52,6 +52,15 @@ export function isThumbnailPreviewEnabled(): boolean {
     return previewEnabled;
 }
 
+export function setThumbnailPreviewEnabledLocal(enabled: boolean): void {
+    previewEnabled = Boolean(enabled);
+    if (!previewEnabled) {
+        hidePreview();
+        thumbCache.clear();
+    }
+    syncThumbnailPreviewToggle();
+}
+
 export function isThumbnailPrecacheEnabled(): boolean {
     return precacheEnabled;
 }

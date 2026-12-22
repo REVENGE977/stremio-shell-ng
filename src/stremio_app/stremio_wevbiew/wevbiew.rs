@@ -13,10 +13,11 @@ use std::thread;
 use std::time::Instant;
 use urlencoding::decode;
 use webview2::{check_hresult, Controller, WebErrorStatus};
-use webview2_sys::ICoreWebView2Settings3;
+use webview2_sys::{ICoreWebView2, ICoreWebView2Settings3};
 use winapi::shared::windef::HWND;
 use winapi::um::winuser::{
-    GetClientRect, GetKeyState, VK_CONTROL, VK_F7, VK_LEFT, VK_RIGHT, WM_APPCOMMAND, WM_SETFOCUS,
+    GetClientRect, GetKeyState, VK_CONTROL, VK_F12, VK_F7, VK_LEFT, VK_MENU, VK_RIGHT, VK_SHIFT,
+    WM_APPCOMMAND, WM_SETFOCUS,
 };
 
 const SEEK_KEY_REPEAT_INTERVAL_MS: u128 = 150;
@@ -26,6 +27,7 @@ const APPCOMMAND_MEDIA_PLAY_PAUSE: u32 = 14;
 const APPCOMMAND_MEDIA_PLAY: u32 = 46;
 const APPCOMMAND_MEDIA_PAUSE: u32 = 47;
 const VK_F: u32 = b'F' as u32;
+const VK_R: u32 = b'R' as u32;
 
 #[derive(Clone, Debug)]
 pub enum WebViewCommand {
@@ -358,21 +360,65 @@ impl PartialUi for WebView {
                         controller
                             .move_focus(webview2::MoveFocusReason::Programmatic)
                             .ok();
+                        let enhanced_accel_ref = enhanced_for_loading.clone();
                         let last_seek_repeat: RefCell<HashMap<u32, Instant>> =
                             RefCell::new(HashMap::new());
-                        controller.add_accelerator_key_pressed(move |_, e| {
+                        controller.add_accelerator_key_pressed(move |ctrl, e| {
                             let k = e.get_virtual_key()?;
+                            let status = e.get_physical_key_status()?;
                             let ctrl_pressed =
                                 unsafe { (GetKeyState(VK_CONTROL) as u16 & 0x8000) != 0 };
+                            let shift_pressed =
+                                unsafe { (GetKeyState(VK_SHIFT) as u16 & 0x8000) != 0 };
+                            let alt_pressed =
+                                unsafe { (GetKeyState(VK_MENU) as u16 & 0x8000) != 0 };
                             if k == VK_F7 as u32 || (k == VK_F && ctrl_pressed) {
                                 return e.put_handled(true);
+                            }
+
+                            if status.is_key_released == 0 && status.was_key_down == 0 {
+                                if k == VK_F12 as u32
+                                    && !ctrl_pressed
+                                    && !shift_pressed
+                                    && !alt_pressed
+                                {
+                                    if let Ok(wv) = ctrl.get_webview() {
+                                        let _ = wv.open_dev_tools_window();
+                                    }
+                                    return e.put_handled(true);
+                                }
+
+                                if k == VK_R && ctrl_pressed && !alt_pressed {
+                                    if let Some(ref mgr_lock) = *enhanced_accel_ref.lock().unwrap() {
+                                        mgr_lock.lock().unwrap().reload();
+                                    }
+                                    if let Ok(wv) = ctrl.get_webview() {
+                                        if shift_pressed {
+                                            let method: Vec<u16> = "Page.reload\0".encode_utf16().collect();
+                                            let params: Vec<u16> =
+                                                "{\"ignoreCache\":true}\0".encode_utf16().collect();
+                                            let res = check_hresult(unsafe {
+                                                wv.as_inner().call_dev_tools_protocol_method(
+                                                    method.as_ptr(),
+                                                    params.as_ptr(),
+                                                    std::ptr::null_mut(),
+                                                )
+                                            });
+                                            if res.is_err() {
+                                                let _ = wv.reload();
+                                            }
+                                        } else {
+                                            let _ = wv.reload();
+                                        }
+                                    }
+                                    return e.put_handled(true);
+                                }
                             }
 
                             if k != VK_LEFT as u32 && k != VK_RIGHT as u32 {
                                 return Ok(());
                             }
 
-                            let status = e.get_physical_key_status()?;
                             if status.is_key_released != 0 {
                                 last_seek_repeat.borrow_mut().remove(&k);
                                 return Ok(());

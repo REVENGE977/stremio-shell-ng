@@ -116,6 +116,8 @@ pub struct MainWindow {
     pub export_settings_picker: nwg::FileDialog,
     #[nwg_resource(title: "Import Stremio Enhanced Settings", action: nwg::FileDialogAction::Open, filters: "JSON Files(*.json)")]
     pub import_settings_picker: nwg::FileDialog,
+    #[nwg_resource(title: "Choose MPV Configuration File", action: nwg::FileDialogAction::Open, filters: "MPV Config(*.conf)|All Files(*.*)")]
+    pub mpv_config_picker: nwg::FileDialog,
     #[nwg_control(icon: Some(&data.window_icon), title: APP_NAME, flags: "MAIN_WINDOW")]
     #[nwg_events(
         OnWindowClose: [Self::on_quit(SELF, EVT_DATA)],
@@ -189,6 +191,9 @@ pub struct MainWindow {
     #[nwg_control]
     #[nwg_events(OnNotice: [Self::on_import_settings_notice])]
     pub import_settings_notice: nwg::Notice,
+    #[nwg_control]
+    #[nwg_events(OnNotice: [Self::on_browse_mpv_config_notice])]
+    pub browse_mpv_config_notice: nwg::Notice,
 }
 
 impl MainWindow {
@@ -406,6 +411,7 @@ impl MainWindow {
             pip_resize_sender: self.pip_resize_notice.sender(),
             export_settings_sender: self.export_settings_notice.sender(),
             import_settings_sender: self.import_settings_notice.sender(),
+            browse_mpv_config_sender: self.browse_mpv_config_notice.sender(),
             autoupdater_setup_file: self.autoupdater_setup_file.clone(),
             requested_fullscreen: self.requested_fullscreen.clone(),
             requested_cache_directory: self.requested_cache_directory.clone(),
@@ -944,6 +950,28 @@ impl MainWindow {
             );
         }
     }
+    fn on_browse_mpv_config_notice(&self) {
+        let default_dir = {
+            let mgr = self.enhanced.lock().unwrap();
+            crate::stremio_app::enhanced::expand_mpv_config_path(&mgr.settings.mpv_config_location)
+                .and_then(|p| p.parent().map(PathBuf::from))
+                .filter(|p| p.is_dir())
+                .unwrap_or_else(|| mgr.base_dir.clone())
+                .to_string_lossy()
+                .to_string()
+        };
+        self.mpv_config_picker.set_default_folder(&default_dir).ok();
+
+        if self.mpv_config_picker.run(Some(&self.window)) {
+            if let Ok(os) = self.mpv_config_picker.get_selected_item() {
+                if let Ok(path_str) = os.into_string() {
+                    let mut mgr = self.enhanced.lock().unwrap();
+                    mgr.set_mpv_config_location(&path_str);
+                    send_enhanced_ui_data(&mgr, &self.webview.get_command_sender());
+                }
+            }
+        }
+    }
     fn on_focus_notice(&self) {
         self.window.set_visible(true);
         if let Some(hwnd) = self.window.handle.hwnd() {
@@ -1028,6 +1056,7 @@ struct IpcBridgeContext {
     pip_resize_sender: nwg::NoticeSender,
     export_settings_sender: nwg::NoticeSender,
     import_settings_sender: nwg::NoticeSender,
+    browse_mpv_config_sender: nwg::NoticeSender,
     autoupdater_setup_file: Arc<Mutex<Option<PathBuf>>>,
     requested_fullscreen: Arc<Mutex<Option<bool>>>,
     requested_cache_directory: Arc<Mutex<Option<CacheDirectoryRequest>>>,
@@ -1513,6 +1542,14 @@ fn handle_enhanced_action(action: EnhancedAction, ctx: &IpcBridgeContext) {
             let mut mgr = ctx.enhanced.lock().unwrap();
             mgr.set_chapter_markers(enabled);
             send_enhanced_ui_data(&mgr, &ctx.webview_cmd_tx);
+        }
+        EnhancedAction::SetMpvConfigLocation { path } => {
+            let mut mgr = ctx.enhanced.lock().unwrap();
+            mgr.set_mpv_config_location(&path);
+            send_enhanced_ui_data(&mgr, &ctx.webview_cmd_tx);
+        }
+        EnhancedAction::BrowseMpvConfigFile => {
+            ctx.browse_mpv_config_sender.notice();
         }
     }
 }

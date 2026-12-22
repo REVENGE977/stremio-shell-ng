@@ -11,7 +11,7 @@ export const SETTINGS_STYLE_ID = 'enhanced-settings-style';
 export const SETTINGS_STYLES = `
 .enhanced-page-container { display: none; }
 .enhanced-open .enhanced-page-container { display: block; }
-.enhanced-open [class*="pane-"] > :not(.enhanced-page-container) { display: none !important; }
+.enhanced-open .enhanced-settings-pane > :not(.enhanced-page-container) { display: none !important; }
 
 #enhanced[data-show="themes"] > .enhanced-category:not([data-category="themes"]),
 #enhanced[data-show="plugins"] > .enhanced-category:not([data-category="plugins"]),
@@ -37,6 +37,29 @@ export const SETTINGS_STYLES = `
     font-size: 1rem;
 }
 .enhanced-option-content { flex: none; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.enhanced-option-input-group {
+    flex: 0 1 24rem;
+    min-width: 14rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.enhanced-text-input {
+    flex: 1;
+    min-width: 0;
+    height: 2.4rem;
+    padding: 0 0.85rem;
+    border-radius: 0.45rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--foreground-color-primary, var(--primary-foreground-color, #fff));
+    font-size: 0.9rem;
+    outline: none;
+    box-sizing: border-box;
+}
+.enhanced-text-input:focus {
+    border-color: var(--accent-color, var(--primary-accent-color, #7b5bf5));
+}
 
 .enhanced-option-content .button,
 .enhanced-button {
@@ -185,5 +208,62 @@ export const SETTINGS_STYLES = `
     overflow-y: auto;
     font-size: 0.88rem;
     line-height: 1.5;
+}
+#mods-list,
+#enhanced-plugins-list,
+#enhanced-themes-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    width: 100%;
+    box-sizing: border-box;
+    align-items: stretch;
+}
+#mods-list > :not(.marketplace-item-card),
+#enhanced-plugins-list > :not(.addon-container-lC5KN),
+#enhanced-themes-list > :not(.addon-container-lC5KN) {
+    grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+    #mods-list,
+    #enhanced-plugins-list,
+    #enhanced-themes-list {
+        grid-template-columns: 1fr;
+    }
+}
+.enhanced-toolbar-row {
+    flex-wrap: wrap;
+}
+.enhanced-layout-controls {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+.enhanced-icon-button {
+    width: 2.35rem;
+    height: 2.35rem;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-sizing: border-box;
+}
+.enhanced-icon-button.active {
+    background: var(--accent-color, var(--primary-accent-color, #7b5bf5));
+    border-color: transparent;
+}
+#enhanced[data-list-columns="1"] #mods-list,
+#enhanced[data-list-columns="1"] #enhanced-plugins-list,
+#enhanced[data-list-columns="1"] #enhanced-themes-list {
+    grid-template-columns: 1fr;
+}
+.enhanced-page-container.enhanced-wide-layout,
+.enhanced-page-container.enhanced-wide-layout > #enhanced,
+.enhanced-page-container.enhanced-wide-layout > #enhanced > .enhanced-category {
+    max-width: none !important;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+    box-sizing: border-box;
 }
 `;

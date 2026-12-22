@@ -12,6 +12,7 @@ interface TransferResult {
 }
 
 let discordRpcEnabled = true;
+let mpvConfigLocation = '';
 let handlersInitialized = false;
 
 const pendingExports = new Map<string, (result: TransferResult) => void>();
@@ -19,6 +20,26 @@ const pendingImports = new Map<string, (result: TransferResult) => void>();
 
 export function isDiscordRpcEnabled(): boolean {
     return discordRpcEnabled;
+}
+
+export function getMpvConfigLocation(): string {
+    return mpvConfigLocation;
+}
+
+export function syncMpvConfigLocationInput(): void {
+    const input = document.getElementById('mpvConfigLocationInput') as HTMLInputElement | null;
+    if (input && document.activeElement !== input) {
+        input.value = mpvConfigLocation;
+    }
+}
+
+export function setMpvConfigLocation(path: string): void {
+    mpvConfigLocation = path.trim();
+    postEnhancedMessage('setMpvConfigLocation', { path: mpvConfigLocation });
+}
+
+export function browseMpvConfigFile(): void {
+    postEnhancedMessage('browseMpvConfigFile');
 }
 
 export function syncDiscordRpcToggle(): void {
@@ -52,6 +73,10 @@ export function updateEnhancedSettingsData(data: EnhancedData): void {
     if (typeof data.discordRpc === 'boolean') {
         discordRpcEnabled = data.discordRpc;
         syncDiscordRpcToggle();
+    }
+    if (typeof data.mpvConfigLocation === 'string') {
+        mpvConfigLocation = data.mpvConfigLocation;
+        syncMpvConfigLocationInput();
     }
 }
 

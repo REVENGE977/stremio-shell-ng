@@ -680,6 +680,21 @@ fn create_mpv(window_handle: HWND) -> Mpv {
                 eprintln!("mpv: cannot set {name}={value}: {error:?}");
             }
         }
+        if let Some(config_path) = crate::stremio_app::enhanced::load_mpv_config_location() {
+            if config_path.is_file() {
+                let path_str = config_path.to_string_lossy().into_owned();
+                if let Err(error) = initializer.set_property("include", path_str.as_str()) {
+                    eprintln!("mpv: failed to load custom config '{path_str}': {error:?}");
+                } else {
+                    println!("mpv: loaded custom config '{path_str}'");
+                }
+            } else {
+                eprintln!(
+                    "mpv: custom config file not found: '{}'",
+                    config_path.display()
+                );
+            }
+        }
         Ok(())
     });
     mpv.expect("cannot build MPV")

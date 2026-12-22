@@ -106,6 +106,7 @@ export interface EnhancedData {
     shaderPreset?: string;
     shaderPresets?: ShaderPresetUiData[];
     chapterMarkers?: boolean;
+    mpvConfigLocation?: string;
 }
 
 export interface SettingSchemaItem {

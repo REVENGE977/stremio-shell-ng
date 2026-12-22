@@ -1,11 +1,12 @@
 import { SETTINGS_STYLES, SETTINGS_STYLE_ID } from './settingsStyles';
 import { escapeHtml, waitForElement, postEnhancedMessage } from '../../utils/dom';
-import { THEME_ICON, PLUGIN_ICON, MARKETPLACE_ICON, SERVER_ICON, UPDATE_ICON, PLAYER_ICON, GENERAL_ICON } from '../../utils/icons';
+import { THEME_ICON, PLUGIN_ICON, MARKETPLACE_ICON, SERVER_ICON, UPDATE_ICON, PLAYER_ICON, GENERAL_ICON, TWO_COLUMNS_ICON, ONE_COLUMN_ICON, WIDE_LIST_ICON, NARROW_LIST_ICON } from '../../utils/icons';
 import { renderThemesList } from '../../themes/themeManager';
 import { renderPluginsList, toggleAllPlugins } from '../../plugins/pluginManager';
 import { renderMarketplaceInline } from '../../marketplace/marketplaceManager';
 import {
     isThumbnailPreviewEnabled,
+    setThumbnailPreviewEnabledLocal,
     syncThumbnailPreviewToggle,
     isThumbnailPrecacheEnabled,
     syncThumbnailPrecacheToggle,
@@ -18,6 +19,10 @@ import {
     isDiscordRpcEnabled,
     syncDiscordRpcToggle,
     setDiscordRpc,
+    getMpvConfigLocation,
+    syncMpvConfigLocationInput,
+    setMpvConfigLocation,
+    browseMpvConfigFile,
     exportEnhancedSetup,
     importEnhancedSetup
 } from '../../settings/enhancedSettings';
@@ -55,6 +60,107 @@ const SELECTORS = {
 const ENHANCED_ROUTE = '#/settings/enhanced';
 const DEFAULT_SELECTED_CLASS = 'selected-S7SeK';
 
+const LIST_COLUMNS_STORAGE_KEY = 'enhanced_list_columns';
+const LIST_WIDTH_STORAGE_KEY = 'enhanced_list_width';
+const LIST_LAYOUT_CATEGORIES = new Set(['themes', 'plugins', 'marketplace']);
+
+let listColumns: '1' | '2' = (() => {
+    try {
+        return localStorage.getItem(LIST_COLUMNS_STORAGE_KEY) === '1' ? '1' : '2';
+    } catch (_) {
+        return '2';
+    }
+})();
+
+let listWidth: 'narrow' | 'wide' = (() => {
+    try {
+        return localStorage.getItem(LIST_WIDTH_STORAGE_KEY) === 'wide' ? 'wide' : 'narrow';
+    } catch (_) {
+        return 'narrow';
+    }
+})();
+
+function syncListLayoutUI(activeCategory?: string): void {
+    const page = document.getElementById('enhanced');
+    if (page) {
+        page.setAttribute('data-list-columns', listColumns);
+    }
+
+    const current = activeCategory ?? page?.getAttribute('data-show') ?? '';
+    const container = document.querySelector('.enhanced-page-container');
+    if (container) {
+        container.classList.toggle(
+            'enhanced-wide-layout',
+            listWidth === 'wide' && LIST_LAYOUT_CATEGORIES.has(current)
+        );
+    }
+
+    for (const btn of Array.from(document.querySelectorAll<HTMLElement>('.enhanced-columns-toggle-btn'))) {
+        btn.innerHTML = listColumns === '2' ? TWO_COLUMNS_ICON : ONE_COLUMN_ICON;
+        const label = listColumns === '2' ? 'Switch to 1 column' : 'Switch to 2 columns';
+        btn.setAttribute('title', label);
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-pressed', listColumns === '1' ? 'true' : 'false');
+        btn.classList.toggle('active', listColumns === '1');
+    }
+
+    for (const btn of Array.from(document.querySelectorAll<HTMLElement>('.enhanced-width-toggle-btn'))) {
+        btn.innerHTML = listWidth === 'wide' ? NARROW_LIST_ICON : WIDE_LIST_ICON;
+        const label = listWidth === 'wide' ? 'Switch to narrow list' : 'Switch to wide list';
+        btn.setAttribute('title', label);
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-pressed', listWidth === 'wide' ? 'true' : 'false');
+        btn.classList.toggle('active', listWidth === 'wide');
+    }
+}
+
+function createLayoutControls(sectionKey: string): HTMLElement {
+    const controls = document.createElement('div');
+    controls.className = 'enhanced-layout-controls';
+
+    const columnsBtn = createOptionButton(`enhanced-${sectionKey}-columns-btn`, 'Switch to 1 column');
+    columnsBtn.classList.add('enhanced-columns-toggle-btn', 'enhanced-icon-button');
+    columnsBtn.textContent = '';
+    columnsBtn.setAttribute('role', 'button');
+    const toggleColumns = () => {
+        listColumns = listColumns === '2' ? '1' : '2';
+        try {
+            localStorage.setItem(LIST_COLUMNS_STORAGE_KEY, listColumns);
+        } catch (_) {}
+        syncListLayoutUI();
+    };
+    columnsBtn.addEventListener('click', toggleColumns);
+    columnsBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleColumns();
+        }
+    });
+
+    const widthBtn = createOptionButton(`enhanced-${sectionKey}-width-btn`, 'Switch to wide list');
+    widthBtn.classList.add('enhanced-width-toggle-btn', 'enhanced-icon-button');
+    widthBtn.textContent = '';
+    widthBtn.setAttribute('role', 'button');
+    const toggleWidth = () => {
+        listWidth = listWidth === 'narrow' ? 'wide' : 'narrow';
+        try {
+            localStorage.setItem(LIST_WIDTH_STORAGE_KEY, listWidth);
+        } catch (_) {}
+        syncListLayoutUI();
+    };
+    widthBtn.addEventListener('click', toggleWidth);
+    widthBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleWidth();
+        }
+    });
+
+    controls.appendChild(columnsBtn);
+    controls.appendChild(widthBtn);
+    return controls;
+}
+
 interface NavItem {
     id: string;
     label: string;
@@ -88,8 +194,11 @@ function applyRouteState(): boolean {
     const selected = selectedClass();
 
     content.classList.toggle('enhanced-open', !!match);
+    const pane = document.querySelector(SELECTORS.SETTINGS_PANE);
+    if (pane) pane.classList.add('enhanced-settings-pane');
     const page = document.getElementById('enhanced');
     if (page) page.setAttribute('data-show', current);
+    syncListLayoutUI(current);
 
     for (const link of Array.from(document.querySelectorAll('[data-enhanced-item]'))) {
         link.classList.toggle(selected, link.getAttribute('data-enhanced-item') === current);
@@ -237,6 +346,7 @@ function buildSettingsPage(): Promise<void> {
             const stremioContainer = document.querySelector(SELECTORS.SETTINGS_PAGE_CONTAINER);
             const stremioPage = document.querySelector(SELECTORS.SETTINGS_PAGE);
             if (!pane || !stremioPage) return;
+            pane.classList.add('enhanced-settings-pane');
 
             const stremioHead = stremioPage.firstElementChild;
             const sampleGroup = document.querySelector(SELECTORS.SETTINGS_GROUP);
@@ -262,7 +372,10 @@ function buildSettingsPage(): Promise<void> {
             openThemesBtn.onclick = () => {
                 (window as any).StremioEnhancedAPI.openThemesFolder();
             };
-            themesCategory.appendChild(createOptionRow([openThemesBtn]));
+            const themesRow = createOptionRow([openThemesBtn]);
+            themesRow.classList.add('enhanced-toolbar-row');
+            themesRow.appendChild(createLayoutControls('themes'));
+            themesCategory.appendChild(themesRow);
             const themesList = document.createElement('div');
             themesList.id = 'enhanced-themes-list';
             themesCategory.appendChild(themesList);
@@ -278,7 +391,10 @@ function buildSettingsPage(): Promise<void> {
             toggleAllPluginsBtn.onclick = () => {
                 toggleAllPlugins();
             };
-            pluginsCategory.appendChild(createOptionRow([openPluginsBtn, toggleAllPluginsBtn]));
+            const pluginsRow = createOptionRow([openPluginsBtn, toggleAllPluginsBtn]);
+            pluginsRow.classList.add('enhanced-toolbar-row');
+            pluginsRow.appendChild(createLayoutControls('plugins'));
+            pluginsCategory.appendChild(pluginsRow);
             const pluginsList = document.createElement('div');
             pluginsList.id = 'enhanced-plugins-list';
             pluginsCategory.appendChild(pluginsList);
@@ -286,6 +402,17 @@ function buildSettingsPage(): Promise<void> {
 
             // Community Marketplace Category (rendered directly inside settings)
             const marketplaceCategory = createCategory('enhanced-marketplace-category', 'marketplace', 'Community Marketplace', sampleGroup);
+            const marketplaceRow = document.createElement('div');
+            marketplaceRow.className = 'enhanced-option enhanced-toolbar-row';
+            const marketplaceLayoutLabel = document.createElement('div');
+            marketplaceLayoutLabel.className = 'enhanced-option-heading';
+            const marketplaceLayoutTitle = document.createElement('div');
+            marketplaceLayoutTitle.className = 'enhanced-option-label';
+            marketplaceLayoutTitle.textContent = 'View Layout';
+            marketplaceLayoutLabel.appendChild(marketplaceLayoutTitle);
+            marketplaceRow.appendChild(marketplaceLayoutLabel);
+            marketplaceRow.appendChild(createLayoutControls('marketplace'));
+            marketplaceCategory.appendChild(marketplaceRow);
             const marketplaceContent = document.createElement('div');
             marketplaceContent.id = 'enhanced-marketplace-content';
             marketplaceCategory.appendChild(marketplaceContent);
@@ -335,8 +462,7 @@ function buildSettingsPage(): Promise<void> {
 
             const onToggleThumbPreview = () => {
                 const next = !isThumbnailPreviewEnabled();
-                thumbToggle.classList.toggle('checked', next);
-                thumbToggle.setAttribute('aria-checked', next ? 'true' : 'false');
+                setThumbnailPreviewEnabledLocal(next);
                 postEnhancedMessage('setThumbnailPreview', { enabled: next });
             };
             thumbToggle.addEventListener('click', onToggleThumbPreview);
@@ -512,6 +638,57 @@ function buildSettingsPage(): Promise<void> {
             statsHeading.appendChild(statsDesc);
             statsOption.appendChild(statsHeading);
             playerCategory.appendChild(statsOption);
+
+            // Custom MPV config path
+            const mpvConfigOption = document.createElement('div');
+            mpvConfigOption.id = 'mpvConfigLocationRow';
+            mpvConfigOption.className = 'enhanced-option';
+
+            const mpvConfigHeading = document.createElement('div');
+            mpvConfigHeading.className = 'enhanced-option-heading';
+            const mpvConfigLabel = document.createElement('div');
+            mpvConfigLabel.className = 'enhanced-option-label';
+            mpvConfigLabel.textContent = 'Custom MPV config';
+            const mpvConfigDesc = document.createElement('div');
+            mpvConfigDesc.className = 'enhanced-option-description';
+            mpvConfigDesc.textContent = 'Path to custom mpv.conf file (takes effect after restarting the application).';
+            mpvConfigHeading.appendChild(mpvConfigLabel);
+            mpvConfigHeading.appendChild(mpvConfigDesc);
+
+            const mpvConfigInputGroup = document.createElement('div');
+            mpvConfigInputGroup.className = 'enhanced-option-input-group';
+
+            const mpvConfigInput = document.createElement('input');
+            mpvConfigInput.id = 'mpvConfigLocationInput';
+            mpvConfigInput.type = 'text';
+            mpvConfigInput.className = 'enhanced-text-input';
+            mpvConfigInput.placeholder = 'Path to custom mpv.conf';
+            mpvConfigInput.spellcheck = false;
+            mpvConfigInput.autocomplete = 'off';
+            mpvConfigInput.value = getMpvConfigLocation();
+
+            const commitMpvConfigPath = () => {
+                setMpvConfigLocation(mpvConfigInput.value);
+            };
+            mpvConfigInput.addEventListener('change', commitMpvConfigPath);
+            mpvConfigInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitMpvConfigPath();
+                    mpvConfigInput.blur();
+                }
+            });
+
+            const mpvConfigBrowseBtn = createOptionButton('mpvConfigLocationBrowseBtn', 'Browse');
+            mpvConfigBrowseBtn.onclick = () => {
+                browseMpvConfigFile();
+            };
+
+            mpvConfigInputGroup.appendChild(mpvConfigInput);
+            mpvConfigInputGroup.appendChild(mpvConfigBrowseBtn);
+            mpvConfigOption.appendChild(mpvConfigHeading);
+            mpvConfigOption.appendChild(mpvConfigInputGroup);
+            playerCategory.appendChild(mpvConfigOption);
 
             // Upscaling & GLSL Shaders subsection
             playerCategory.appendChild(createPlayerSubsection('Upscaling & GLSL Shaders'));
@@ -732,6 +909,7 @@ function buildSettingsPage(): Promise<void> {
 
             container.appendChild(page);
             pane.appendChild(container);
+            syncListLayoutUI();
 
             renderServerInfo(getCurrentServerStatus());
             getServerStatus().then(renderServerInfo);
@@ -752,6 +930,7 @@ function buildSettingsPage(): Promise<void> {
             syncThumbnailPreviewSizeSelect();
             syncChapterMarkersToggle();
             syncShaderSettingsUI();
+            syncMpvConfigLocationInput();
             syncDiscordRpcToggle();
 
             updateRoute();
@@ -769,9 +948,11 @@ let buildStartedAt = 0;
 export function checkSettings(): void {
     if (!location.href.includes('#/settings')) {
         isBuilding = false;
+        document.getElementById(SETTINGS_STYLE_ID)?.remove();
         return;
     }
 
+    injectSettingsStyles();
     updateRoute();
 
     if (document.getElementById('enhanced') && document.querySelector('[data-enhanced-nav]')) return;
